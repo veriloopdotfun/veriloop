@@ -7,7 +7,9 @@
  */
 
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { runHeadlessClaude, runIsolatedClaude, type IsolatedRun } from "../skills/headless-claude.js";
 
@@ -27,6 +29,8 @@ export interface AgentRunOptions {
   agentCmd?: string;
   cwd?: string;
   timeoutMs?: number;
+  /** Prefer faster reasoning/output mode for text synthesis tasks (e.g. trace extraction). */
+  fast?: boolean;
   env?: Record<string, string | undefined>;
 }
 
@@ -238,26 +242,42 @@ export async function runAgentPrompt(
   }
 
   if (driver === "codex") {
-    const res = await spawnWithPrompt({
-      command: "codex",
-      args: ["exec", "--skip-git-repo-check", "-"],
-      stdinPrompt: prompt,
-      cwd: options.cwd,
-      env: options.env,
-      timeoutMs,
-    });
-    const ok = !res.spawnError && !res.timedOut && res.exitCode === 0;
-    return {
-      ok,
-      driver,
-      output: res.stdout,
-      stderr: res.spawnError
-        ? `Failed to spawn codex CLI. Is Codex installed? ${res.spawnError}`
-        : res.stderr,
-      exitCode: res.exitCode,
-      timedOut: res.timedOut,
-      durationMs: Date.now() - started,
-    };
+    const outDir = await mkdtemp(join(tmpdir(), "veriloop-codex-"));
+    const outFile = join(outDir, "last-message.txt");
+    try {
+      const args = [
+        "exec",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "-o",
+        outFile,
+        ...(options.fast ? ["-c", 'model_reasoning_effort="low"'] : []),
+        "-",
+      ];
+      const res = await spawnWithPrompt({
+        command: "codex",
+        args,
+        stdinPrompt: prompt,
+        cwd: options.cwd,
+        env: options.env,
+        timeoutMs,
+      });
+      const ok = !res.spawnError && !res.timedOut && res.exitCode === 0;
+      const lastMsg = existsSync(outFile) ? (await readFile(outFile, "utf8")).trim() : "";
+      return {
+        ok,
+        driver,
+        output: lastMsg || res.stdout,
+        stderr: res.spawnError
+          ? `Failed to spawn codex CLI. Is Codex installed? ${res.spawnError}`
+          : res.stderr,
+        exitCode: res.exitCode,
+        timedOut: res.timedOut,
+        durationMs: Date.now() - started,
+      };
+    } finally {
+      await rm(outDir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   if (driver === "opencode") {

@@ -801,7 +801,6 @@ program
         const res = await extractFromTracesWithAgent(report, {
           driver: parseAgentDriver(opts.driver),
           agentCmd: opts.agentCmd,
-          cwd: process.cwd(),
         });
         extraction = {
           ok: res.ok,

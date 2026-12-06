@@ -9,6 +9,9 @@
  *   3. Minimal `AGENTS.md` rules only for non-mechanical judgment calls
  */
 
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runAgentPrompt, type AgentDriverName, type ResolvedAgentDriver } from "../agents/drivers.js";
 import type { TraceAnalysisReport } from "./trace-analyze.js";
 
@@ -128,7 +131,7 @@ export function buildTraceExtractionPrompt(
     "3. **`SKILL.md` Trigger & Workflow Upgrades**: Specific YAML frontmatter description fixes or step additions for any missed triggers or recurring workflow gaps.",
     "4. **Minimal `AGENTS.md` Rules**: At most 5 short imperative rules covering ONLY judgment calls that cannot be verified by a script.",
     "",
-    "Rules: Do NOT invent issues not grounded in the trace excerpts above. Keep total output concise and directly actionable.",
+    "Rules: Synthesize directly from the trace excerpts above in a single response. Do NOT run shell commands, inspect files, or search the disk. Do NOT invent issues not grounded in the trace excerpts above. Keep total output concise and directly actionable.",
   ].join("\n");
 }
 
@@ -137,19 +140,25 @@ export async function extractFromTracesWithAgent(
   options: TraceExtractionOptions = {},
 ): Promise<TraceExtractionResult> {
   const prompt = buildTraceExtractionPrompt(report, options);
-  const res = await runAgentPrompt(prompt, {
-    driver: options.driver ?? "auto",
-    agentCmd: options.agentCmd,
-    cwd: options.cwd,
-    timeoutMs: options.timeoutMs ?? 180_000,
-  });
+  const scratchCwd = options.cwd ? null : await mkdtemp(join(tmpdir(), "veriloop-extract-"));
+  try {
+    const res = await runAgentPrompt(prompt, {
+      driver: options.driver ?? "auto",
+      agentCmd: options.agentCmd,
+      cwd: options.cwd ?? scratchCwd ?? undefined,
+      timeoutMs: options.timeoutMs ?? 180_000,
+      fast: true,
+    });
 
-  return {
-    ok: res.ok,
-    driver: res.driver,
-    prompt,
-    markdown: res.output,
-    stderr: res.stderr,
-    durationMs: res.durationMs,
-  };
+    return {
+      ok: res.ok,
+      driver: res.driver,
+      prompt,
+      markdown: res.output,
+      stderr: res.stderr,
+      durationMs: res.durationMs,
+    };
+  } finally {
+    if (scratchCwd) await rm(scratchCwd, { recursive: true, force: true }).catch(() => {});
+  }
 }
