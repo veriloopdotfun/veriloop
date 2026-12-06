@@ -25,7 +25,8 @@ const CORRECTION_PATTERNS: Array<{ re: RegExp; weight: number; label: string }> 
   { re: /\b(don't|do not|never|avoid|instead of|rather than)\b/i, weight: 0.25, label: "corrective-constraint" },
   { re: /\b(wrong|incorrect|broken|mistake|violat(ed|es|ing)|forgot to|missed)\b/i, weight: 0.28, label: "error-callout" },
   { re: /\b(always use|must use|should have used|remember to|make sure to)\b/i, weight: 0.25, label: "rule-reminder" },
-  { re: /(不要|别再|说了|又忘了|不对|错了|必须用|记住)/u, weight: 0.35, label: "cjk-correction" },
+  { re: /((?<!要)不要|别再|别用|别写|说了|又忘了|不对|错了|不是这个|还是不行|没修好|必须用|记住)/u, weight: 0.48, label: "cjk-correction" },
+  { re: /(改成|换成|就写|重新|应该用|不能这样|去掉)/u, weight: 0.25, label: "cjk-redirect" },
 ];
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -215,6 +216,11 @@ export class LocalDecisionProvider implements DecisionProvider {
     let confidence = topMeta.directMention
       ? Math.min(0.98, 0.8 + 0.18 * strength)
       : Math.min(0.95, strength * (0.55 * top.probability + 0.3 * queryCoverage + 0.15 * (0.5 + separation)));
+
+    // Single-term accidental overlap without a direct slug mention should stay below default routing thresholds.
+    if (!topMeta.directMention && topMeta.matchedTerms <= 1) {
+      confidence = Math.min(confidence, 0.45);
+    }
 
     confidence = +Math.max(0, Math.min(1, confidence)).toFixed(4);
     const margin = +(top.probability - (second?.probability ?? 0)).toFixed(4);

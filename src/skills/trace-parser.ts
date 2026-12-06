@@ -471,8 +471,17 @@ function isLikelyUserTask(value: string): boolean {
   const lower = cleaned.toLowerCase();
   if (lower.startsWith("# agents.md instructions")) return false;
   if (lower.startsWith("<environment_context>")) return false;
+  if (lower.startsWith("<system-reminder")) return false;
+  if (lower.startsWith("<task-notification")) return false;
+  if (lower.startsWith("<codex_internal_context")) return false;
+  if (lower.startsWith("<send_user_message_question_reply")) return false;
+  if (lower.startsWith("<cross-session-message") || lower.startsWith("another claude session sent a message")) return false;
+  if (lower.startsWith("<command-name>") || lower.startsWith("<local-command-")) return false;
+  if (lower.includes("[system notification - not user input]")) return false;
   if (lower.includes("<instructions>") && lower.includes("agent guide")) return false;
   if (lower.startsWith("knowledge cutoff:")) return false;
+  if (lower.startsWith("generate a short git branch name")) return false;
+  if (lower.startsWith("this session is being continued from a previous conversation")) return false;
   return true;
 }
 
