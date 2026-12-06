@@ -249,6 +249,7 @@ function defaultAgentRunner(options: {
       agentCmd: options.agentCmd,
       cwd: ctx.repoPath,
       timeoutMs: options.timeoutMs,
+      write: true,
     });
     const firstLine = (res.ok ? res.output : res.stderr || res.output)
       .split("\n")

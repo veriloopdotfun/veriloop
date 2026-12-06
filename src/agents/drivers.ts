@@ -31,6 +31,8 @@ export interface AgentRunOptions {
   timeoutMs?: number;
   /** Prefer faster reasoning/output mode for text synthesis tasks (e.g. trace extraction). */
   fast?: boolean;
+  /** Allow workspace file edits (used by `veriloop loop`, `watch`, and `prove`; default false = read-only). */
+  write?: boolean;
   env?: Record<string, string | undefined>;
 }
 
@@ -249,6 +251,9 @@ export async function runAgentPrompt(
         "exec",
         "--skip-git-repo-check",
         "--ephemeral",
+        "-s",
+        options.write ? "workspace-write" : "read-only",
+        ...(options.cwd ? ["-C", options.cwd] : []),
         "-o",
         outFile,
         ...(options.fast ? ["-c", 'model_reasoning_effort="low"'] : []),
@@ -351,6 +356,7 @@ export async function runIsolatedAgent(
     agentCmd: options.agentCmd,
     cwd: options.cwd,
     timeoutMs: options.timeoutMs,
+    write: true,
     env: { VERILOOP_PROOF_RUN: "1" },
   });
 

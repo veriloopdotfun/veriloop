@@ -297,6 +297,7 @@ export async function runWatch(options: WatchOptions): Promise<WatchResult> {
         agentCmd: options.agentCmd,
         cwd: repoPath,
         timeoutMs: 300_000,
+        write: true,
       });
       const line = (res.ok ? res.output : res.stderr || res.output)
         .split("\n")
