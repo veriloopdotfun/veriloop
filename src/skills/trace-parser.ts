@@ -481,6 +481,8 @@ function isLikelyUserTask(value: string): boolean {
   if (lower.includes("<instructions>") && lower.includes("agent guide")) return false;
   if (lower.startsWith("knowledge cutoff:")) return false;
   if (lower.startsWith("generate a short git branch name")) return false;
+  if (lower.startsWith("name this chat from the user's first request")) return false;
+  if (lower.startsWith("[cross-session idle notice]")) return false;
   if (lower.startsWith("this session is being continued from a previous conversation")) return false;
   return true;
 }

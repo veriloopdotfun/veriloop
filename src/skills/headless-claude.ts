@@ -61,7 +61,8 @@ export function runHeadlessClaude(
       const stdout = Buffer.concat(chunks).toString("utf8").trim();
       if (code !== 0) {
         const stderr = Buffer.concat(errChunks).toString("utf8").trim();
-        fail(new Error(`claude CLI exited ${code}: ${stderr.slice(0, 500)}`));
+        const detail = (stderr || stdout || "no error output").slice(0, 500);
+        fail(new Error(`claude CLI exited ${code}: ${detail}`));
         return;
       }
       if (!stdout) {
