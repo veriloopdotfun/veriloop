@@ -1,0 +1,13 @@
+{
+  "name": "veriloop",
+  "version": "0.2.0",
+  "description": "Zero-SaaS verification harness, parallel git worktree fleet runner, MCP server, BYODM skill router, and bounded Evidence-Before-Confidence Stop gate for coding agents.",
+  "author": {
+    "name": "veriloopdotfun"
+  },
+  "homepage": "https://github.com/veriloopdotfun/veriloop",
+  "repository": "https://github.com/veriloopdotfun/veriloop",
+  "license": "MIT",
+  "hooks": "./hooks/hooks.json",
+  "skills": "./skills"
+}

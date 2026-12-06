@@ -1,0 +1,34 @@
+{
+  "name": "veriloop",
+  "displayName": "veriloop",
+  "version": "0.2.0",
+  "description": "Zero-SaaS local-first verification loops, parallel git worktree fleet runner, MCP server, BYODM skill routing, and bounded Evidence-Before-Confidence gates for any coding agent.",
+  "author": {
+    "name": "veriloopdotfun"
+  },
+  "homepage": "https://github.com/veriloopdotfun/veriloop",
+  "repository": "https://github.com/veriloopdotfun/veriloop",
+  "license": "MIT",
+  "keywords": [
+    "veriloop",
+    "verifier",
+    "mcp",
+    "worktree",
+    "multi-agent",
+    "cursor",
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "evals"
+  ],
+  "category": "developer-tools",
+  "tags": [
+    "verification",
+    "testing",
+    "mcp",
+    "workflow",
+    "worktrees"
+  ],
+  "skills": "./skills/",
+  "hooks": "./.cursor/hooks.json"
+}

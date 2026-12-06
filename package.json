@@ -1,0 +1,75 @@
+{
+  "name": "veriloop",
+  "version": "0.2.0",
+  "description": "Universal zero-SaaS verification harness, parallel git worktree fleet runner, MCP server, BYODM skill router, and statistical skill proofs for any coding agent.",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/veriloopdotfun/veriloop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/veriloopdotfun/veriloop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/veriloopdotfun/veriloop/issues"
+  },
+  "bin": {
+    "veriloop": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "presets",
+    ".claude-plugin",
+    ".cursor-plugin",
+    ".cursor",
+    "hooks",
+    "skills",
+    "LICENSE",
+    "README.md"
+  ],
+  "keywords": [
+    "ai-agents",
+    "coding-agents",
+    "multi-agent",
+    "mcp",
+    "claude-code",
+    "cursor",
+    "codex",
+    "opencode",
+    "gemini-cli",
+    "windsurf",
+    "agent-skills",
+    "verifier",
+    "harness",
+    "worktree",
+    "evals",
+    "jev"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}

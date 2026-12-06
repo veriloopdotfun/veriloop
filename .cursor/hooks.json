@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "command -v veriloop >/dev/null 2>&1 && veriloop hook session-start --format cursor || npx -y veriloop hook session-start --format cursor"
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "command -v veriloop >/dev/null 2>&1 && veriloop hook prompt-route --format cursor || npx -y veriloop hook prompt-route --format cursor"
+      }
+    ],
+    "stop": [
+      {
+        "command": "command -v veriloop >/dev/null 2>&1 && veriloop hook stop-gate --format cursor || npx -y veriloop hook stop-gate --format cursor"
+      }
+    ]
+  }
+}

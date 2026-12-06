@@ -1,0 +1,67 @@
+{
+  "version": "1",
+  "name": "pnpm-monorepo",
+  "surface": "monorepo",
+  "portBase": 4300,
+  "portSpan": 1000,
+  "doctor": [
+    {
+      "id": "node-modules",
+      "name": "Dependencies installed",
+      "exists": "node_modules",
+      "fixHint": "Run `pnpm install` in this worktree."
+    }
+  ],
+  "setup": [
+    {
+      "id": "install-deps",
+      "name": "Install workspace dependencies",
+      "command": "pnpm install --frozen-lockfile",
+      "timeoutMs": 180000
+    }
+  ],
+  "checks": [
+    {
+      "id": "lint",
+      "name": "Workspace lint",
+      "tier": "static",
+      "command": "pnpm -r lint",
+      "timeoutMs": 120000,
+      "parallel": true,
+      "required": true
+    },
+    {
+      "id": "typecheck",
+      "name": "Workspace TypeScript typecheck",
+      "tier": "static",
+      "command": "pnpm -r typecheck",
+      "timeoutMs": 180000,
+      "parallel": true,
+      "required": true
+    },
+    {
+      "id": "test",
+      "name": "Workspace unit tests",
+      "tier": "unit",
+      "command": "pnpm -r test",
+      "timeoutMs": 180000,
+      "parallel": true,
+      "required": true
+    },
+    {
+      "id": "e2e",
+      "name": "End-to-end suite",
+      "tier": "runtime",
+      "command": "pnpm e2e",
+      "timeoutMs": 300000,
+      "parallel": false,
+      "required": false
+    }
+  ],
+  "cleanup": [],
+  "stopGate": {
+    "enabled": true,
+    "tiers": ["static"],
+    "maxBlocks": 3
+  }
+}

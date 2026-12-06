@@ -1,0 +1,41 @@
+{
+  "description": "veriloop Claude Code hooks: SessionStart doctor/sync, quiet UserPromptSubmit BYODM skill routing, and bounded Evidence-Before-Confidence Stop gate.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v veriloop >/dev/null 2>&1 && veriloop hook session-start || npx -y veriloop hook session-start",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v veriloop >/dev/null 2>&1 && veriloop hook prompt-route || npx -y veriloop hook prompt-route",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v veriloop >/dev/null 2>&1 && veriloop hook stop-gate || npx -y veriloop hook stop-gate",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
