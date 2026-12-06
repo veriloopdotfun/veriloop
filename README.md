@@ -1,24 +1,27 @@
 # veriloop
 
-**Universal verification loops, parallel git worktree fleet checks, MCP server, and bounded feedback gates for any coding agent.**
+**CLI-first verification loops, parallel git worktree fleet checks, native agent hooks, and bounded feedback gates for any coding agent.**
 
-Static `SKILL.md` and `AGENTS.md` prose hits the same ceiling across Claude Code, Cursor, Codex CLI, OpenCode, Gemini CLI, Windsurf, and Antigravity: instructions are advisory, not enforced. `veriloop` is a zero-SaaS, local-first CLI and MCP server that turns repo checks and recurring agent mistakes into deterministic, evidence-gated execution.
+Static `SKILL.md` and `AGENTS.md` prose hits the same ceiling across Claude Code, Cursor, Codex CLI, OpenCode, Gemini CLI, Windsurf, and Antigravity: instructions are advisory, not enforced. `veriloop` is a zero-SaaS, local-first CLI, skill, and hook runtime that turns repo checks and recurring agent mistakes into hard executable gates with zero persistent MCP schema bloat.
+
+## Why CLI + Skills + Hooks (Not MCP-First)
+
+Every coding agent already has a shell tool and loads `SKILL.md` on demand. Invoking `veriloop` as a fast CLI paired with native hooks and a Git `pre-push` gate keeps zero tool schemas permanently pinned in your context window. An optional zero-dependency `veriloop mcp` stdio server is included only if you explicitly opt in (`--with-mcp`).
 
 ## Supported Coding Agents
 
-| Agent | Integration | One-Command Setup |
+| Agent | Native Integration | One-Command Setup |
 | --- | --- | --- |
-| **Any MCP Agent** | Zero-dep MCP stdio server (`veriloop mcp`) | `npx -y veriloop mcp` |
-| **Claude Code** | Plugin (`.claude-plugin/`) + `SessionStart` / `UserPromptSubmit` / `Stop` hooks + MCP | `claude plugin install veriloopdotfun/veriloop` or `veriloop install --agent claude` |
-| **Cursor** | Plugin (`.cursor-plugin/`) + native `.cursor/hooks.json` + MCP | `veriloop install --agent cursor` |
-| **Codex CLI** | `SKILL.md` + MCP + `--driver codex` (`codex exec`) + JSONL trace parser | `veriloop install --agent codex` |
-| **OpenCode** | Standard `.agents/skills` + `opencode.json` MCP + `--driver opencode` | `veriloop install --agent opencode` |
-| **Gemini CLI** | Standard `.agents/skills` + `.gemini/settings.json` MCP + `--driver gemini` | `veriloop install --agent gemini` |
-| **Windsurf / Antigravity** | Standard `.agents/skills` + MCP server config | `veriloop install --agent windsurf` / `--agent antigravity` |
-| **Any Agent (Git fallback)** | `.git/hooks/pre-push` diff-fingerprint verification gate | `veriloop install --agent git` |
+| **Any Coding Agent** | CLI + standard `.agents/skills/veriloop/SKILL.md` + Git `pre-push` gate | `npx skills add veriloopdotfun/veriloop` & `veriloop install --agent git` |
+| **Claude Code** | Plugin (`.claude-plugin/`) + `SessionStart` / `UserPromptSubmit` / `Stop` hooks | `claude plugin install veriloopdotfun/veriloop` |
+| **Cursor** | Plugin (`.cursor-plugin/`) + native `.cursor/hooks.json` (`--format cursor`) | `veriloop install --agent cursor` |
+| **Codex CLI** | `~/.codex/skills/veriloop` + `--driver codex` (`codex exec`) + JSONL trace parser | `veriloop install --agent codex` |
+| **OpenCode** | `~/.agents/skills/veriloop` + `--driver opencode` (`opencode run`) | `veriloop install --agent opencode` |
+| **Gemini CLI** | `~/.agents/skills/veriloop` + `--driver gemini` (`gemini -p`) | `veriloop install --agent gemini` |
+| **Windsurf / Antigravity** | `~/.agents/skills/veriloop` + CLI + Git `pre-push` gate | `veriloop install --agent all` |
 
 ```text
-Any Agent via MCP   -> veriloop_doctor / veriloop_setup / veriloop_verify / veriloop_fleet
+Any Agent via CLI   -> veriloop doctor / setup / verify / fleet (zero MCP schema overhead)
 Claude / Cursor     -> SessionStart doctor + quiet BYODM prompt router + bounded Stop gate
 Git pre-push hook   -> blocks unverified pushes for agents with zero hook API
 veriloop loop       -> verify -> feed failing stderr to claude|codex|opencode|gemini|custom -> re-verify
@@ -28,9 +31,8 @@ veriloop fleet      -> parallel verification across every git worktree on isolat
 ## Core Capabilities
 
 - **Corrections as Code**: Promote repeated setup steps and agent mistakes into deterministic `veriloop.json` stages (`doctor`, `setup`, `checks`, `cleanup`) instead of adding more prose rules.
-- **Evidence Before Confidence**: Every verification run captures per-check stdout/stderr logs, a git diff fingerprint receipt (`last-receipt.json`), and an append-only `decisions.tsv` audit log. Stop and pre-push gates block unverified diffs (capped at `maxBlocks` so loops stay bounded).
+- **Evidence Before Confidence**: Every verification run captures per-check stdout/stderr logs, a git diff fingerprint receipt (`last-receipt.json`), and an append-only `decisions.tsv` audit log. Native Stop hooks and Git `pre-push` block unverified diffs (capped at `maxBlocks` so loops stay bounded).
 - **Parallel Multi-Worktree Fleet (`veriloop fleet`)**: Auto-discovers every `git worktree`, assigns deterministic isolated ports (`VERILOOP_PORT` / `PORT`) and isolated artifact directories, and verifies all worktrees concurrently without port collisions or polluting target checkouts.
-- **Universal MCP Server (`veriloop mcp`)**: Zero extra runtime dependencies. Exposes `veriloop_doctor`, `veriloop_setup`, `veriloop_verify`, `veriloop_fleet`, `veriloop_decisions`, and `veriloop_lint_skills` over JSON-RPC 2.0 stdio.
 - **Multi-Agent Bounded Loop (`veriloop loop`)**: Runs your verifier, feeds real failing `stderr` evidence into `--driver auto|claude|codex|opencode|gemini|custom` (or any `--agent-cmd`), re-verifies, and records every iteration to `decisions.tsv`.
 - **BYODM (Bring Your Own Decision Model)**: Zero-config offline `local` BM25 routing (<1 ms, no API keys), or upgrade via env vars to local **Ollama** small models or **TypeSafe Jev / OpenRouter** calibrated decision models.
 - **Skill Quality & Paired A/B Proof**: `veriloop lint` catches >200-char truncated descriptions and MinHash trigger overlaps across `.agents/skills`, `.claude/skills`, `.cursor/skills`, and `.codex/skills`; `veriloop prove` runs isolated paired `with_skill` vs `baseline` evaluation across any agent driver with paired-t confidence intervals and exact sign-flip tests.
@@ -44,31 +46,11 @@ npx veriloop --help
 # Or install globally
 npm install -g veriloop
 
-# Wire SKILL.md, MCP server, and native hooks into all detected agents
+# Install SKILL.md and native hooks across coding agents (zero MCP bloat)
 veriloop install --agent all
 
 # Add a universal Git pre-push verification gate in the current repo
 veriloop install --agent git
-```
-
-### Register as an MCP Server
-
-```json
-{
-  "mcpServers": {
-    "veriloop": {
-      "command": "npx",
-      "args": ["-y", "veriloop", "mcp"]
-    }
-  }
-}
-```
-
-Or via CLI for Claude Code / Codex:
-
-```bash
-claude mcp add veriloop -- npx -y veriloop mcp
-codex mcp add veriloop -- npx -y veriloop mcp
 ```
 
 ### Install as a Skill or Plugin
@@ -77,10 +59,10 @@ codex mcp add veriloop -- npx -y veriloop mcp
 # Universal Agent Skills installer (works across Claude, Cursor, Codex, OpenCode, Gemini, Antigravity)
 npx skills add veriloopdotfun/veriloop
 
-# Claude Code plugin (includes SessionStart, UserPromptSubmit, and Stop hooks)
+# Claude Code plugin (SessionStart, UserPromptSubmit, and Stop hooks)
 claude plugin install veriloopdotfun/veriloop
 
-# Cursor skill + MCP + native hooks
+# Cursor skill + native hooks
 veriloop install --agent cursor
 ```
 
@@ -165,6 +147,10 @@ export VERILOOP_JEV_API_KEY=...
 # export OPENROUTER_API_KEY=sk-or-v1-...
 # export VERILOOP_DECISION_MODEL=google/gemini-2.5-flash-lite
 ```
+
+## Optional MCP Server
+
+If you use an MCP-only client without shell access, pass `--with-mcp` to `veriloop install` or run `npx -y veriloop mcp` directly over stdio.
 
 ## License
 

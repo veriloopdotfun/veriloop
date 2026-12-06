@@ -41,43 +41,61 @@ describe("Multi-agent drivers and universal installer", () => {
     expect(res.output).toBe(prompt);
   });
 
-  it("installs Cursor skill, MCP server, and hooks idempotently without clobbering existing config", async () => {
+  it("installs Cursor skill and hooks cleanly by default (no MCP bloat), and merges MCP when --with-mcp is set", async () => {
     const fakeHome = await makeTempDir("veriloop-home-");
     const cursorDir = join(fakeHome, ".cursor");
     await runInstall({ agent: "cursor", scope: "user", homeDir: fakeHome, dryRun: true });
+    expect(existsSync(join(cursorDir, "hooks.json"))).toBe(false);
+
+    // Default install writes skill + hooks ONLY (no mcp.json created)
+    const defaultRun = await runInstall({ agent: "cursor", scope: "user", homeDir: fakeHome });
+    expect(defaultRun.actions.every((a) => a.status === "written")).toBe(true);
     expect(existsSync(join(cursorDir, "mcp.json"))).toBe(false);
 
-    // Pre-populate existing MCP server to prove non-destructive JSON merge
-    const { mkdir } = await import("node:fs/promises");
-    await mkdir(cursorDir, { recursive: true });
+    const hooks = JSON.parse(await readFile(join(cursorDir, "hooks.json"), "utf8"));
+    expect(hooks.version).toBe(1);
+    expect(hooks.hooks.stop[0].command).toContain("--format cursor");
+
+    // Pre-populate existing MCP server to prove non-destructive JSON merge with --with-mcp
     await writeFile(
       join(cursorDir, "mcp.json"),
       JSON.stringify({ mcpServers: { existing: { command: "echo" } } }, null, 2),
       "utf8",
     );
 
-    const first = await runInstall({ agent: "cursor", scope: "user", homeDir: fakeHome });
-    expect(first.actions.every((a) => a.status === "written")).toBe(true);
+    const withMcp = await runInstall({
+      agent: "cursor",
+      scope: "user",
+      homeDir: fakeHome,
+      withMcp: true,
+    });
+    expect(withMcp.actions.find((a) => a.kind === "mcp")?.status).toBe("written");
 
     const mcp = JSON.parse(await readFile(join(cursorDir, "mcp.json"), "utf8"));
     expect(mcp.mcpServers.existing).toEqual({ command: "echo" });
     expect(mcp.mcpServers.veriloop).toEqual({ command: "npx", args: ["-y", "veriloop", "mcp"] });
 
-    const hooks = JSON.parse(await readFile(join(cursorDir, "hooks.json"), "utf8"));
-    expect(hooks.version).toBe(1);
-    expect(hooks.hooks.stop[0].command).toContain("--format cursor");
-
     // Second run is idempotent (unchanged)
-    const second = await runInstall({ agent: "cursor", scope: "user", homeDir: fakeHome });
+    const second = await runInstall({
+      agent: "cursor",
+      scope: "user",
+      homeDir: fakeHome,
+      withMcp: true,
+    });
     expect(second.actions.every((a) => a.status === "unchanged")).toBe(true);
   });
 
-  it("installs across all agents (opencode, gemini, codex, claude, windsurf, antigravity) and Git pre-push hook", async () => {
+  it("installs skills across all agents and Git pre-push hook (with optional --with-mcp)", async () => {
     const fakeHome = await makeTempDir("veriloop-home-all-");
     const repo = await makeTempDir("veriloop-git-hook-");
     execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
 
-    const allReport = await runInstall({ agent: "all", scope: "user", homeDir: fakeHome });
+    const allReport = await runInstall({
+      agent: "all",
+      scope: "user",
+      homeDir: fakeHome,
+      withMcp: true,
+    });
     expect(allReport.actions.length).toBeGreaterThanOrEqual(8);
     expect(existsSync(join(fakeHome, ".agents", "skills", "veriloop", "SKILL.md"))).toBe(true);
     expect(existsSync(join(fakeHome, ".claude", "skills", "veriloop", "SKILL.md"))).toBe(true);

@@ -364,7 +364,7 @@ program
 program
   .command("install")
   .description(
-    `Install veriloop SKILL.md, MCP config, hooks, or Git pre-push gate (${INSTALL_AGENT_TARGETS.join(" | ")})`,
+    `Install veriloop SKILL.md, native hooks, or Git pre-push gate (${INSTALL_AGENT_TARGETS.join(" | ")})`,
   )
   .option(
     "-a, --agent <target>",
@@ -373,6 +373,7 @@ program
   )
   .option("-s, --scope <scope>", "Install scope: user | project", "user")
   .option("-r, --repo <path>", "Target repo path (for project scope or --agent git)")
+  .option("--with-mcp", "Also register optional MCP server config (off by default to avoid context bloat)", false)
   .option("--dry-run", "Preview planned changes without writing files", false)
   .option("--json", "Output JSON report", false)
   .action(
@@ -380,6 +381,7 @@ program
       agent: string;
       scope: string;
       repo?: string;
+      withMcp?: boolean;
       dryRun?: boolean;
       json?: boolean;
     }) => {
@@ -389,6 +391,7 @@ program
         agent,
         scope,
         repoPath: opts.repo,
+        withMcp: opts.withMcp,
         dryRun: opts.dryRun,
       });
       if (opts.json) {

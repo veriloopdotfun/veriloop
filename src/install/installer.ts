@@ -41,6 +41,8 @@ export interface InstallOptions {
   scope?: "user" | "project";
   repoPath?: string;
   homeDir?: string;
+  /** Opt-in MCP server registration (default false: CLI + SKILL.md + Hooks add zero MCP context bloat). */
+  withMcp?: boolean;
   dryRun?: boolean;
 }
 
@@ -278,6 +280,7 @@ async function installGitPrePushHook(
 export async function runInstall(options: InstallOptions): Promise<InstallReport> {
   const scope = options.scope ?? "user";
   const dryRun = Boolean(options.dryRun);
+  const withMcp = Boolean(options.withMcp);
   const home = resolve(options.homeDir ?? homedir());
   const repo = resolve(options.repoPath ?? process.cwd());
   const baseRoot = scope === "project" ? repo : home;
@@ -306,13 +309,13 @@ export async function runInstall(options: InstallOptions): Promise<InstallReport
   for (const target of targets) {
     if (target === "agents" || target === "antigravity") {
       await ensureSkill(target, join(baseRoot, ".agents", "skills", "veriloop", "SKILL.md"));
-      if (target === "antigravity") {
+      if (target === "antigravity" && withMcp) {
         actions.push({
           target: "antigravity",
           kind: "note",
           status: "instruction",
           detail:
-            'Add MCP server "veriloop": { "command": "npx", "args": ["-y", "veriloop", "mcp"] } in your Antigravity MCP config.',
+            'Optional MCP: add "veriloop": { "command": "npx", "args": ["-y", "veriloop", "mcp"] } in your MCP config.',
         });
       }
       continue;
@@ -320,23 +323,32 @@ export async function runInstall(options: InstallOptions): Promise<InstallReport
 
     if (target === "claude") {
       await ensureSkill("claude", join(baseRoot, ".claude", "skills", "veriloop", "SKILL.md"));
-      if (scope === "project") {
-        const mcpPath = join(repo, ".mcp.json");
-        const status = await mergeJsonFile(mcpPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
-        actions.push({
-          target: "claude",
-          kind: "mcp",
-          path: mcpPath,
-          status,
-          detail: "Registered veriloop MCP server in project .mcp.json.",
-        });
+      if (withMcp) {
+        if (scope === "project") {
+          const mcpPath = join(repo, ".mcp.json");
+          const status = await mergeJsonFile(mcpPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
+          actions.push({
+            target: "claude",
+            kind: "mcp",
+            path: mcpPath,
+            status,
+            detail: "Registered optional veriloop MCP server in project .mcp.json.",
+          });
+        } else {
+          actions.push({
+            target: "claude",
+            kind: "note",
+            status: "instruction",
+            detail: "Optional MCP: `claude mcp add veriloop -- npx -y veriloop mcp`.",
+          });
+        }
       } else {
         actions.push({
           target: "claude",
           kind: "note",
           status: "instruction",
           detail:
-            "Register MCP or plugin in Claude Code: `claude mcp add veriloop -- npx -y veriloop mcp` or `claude plugin install veriloopdotfun/veriloop`.",
+            "For native SessionStart / UserPromptSubmit / Stop hooks run `claude plugin install veriloopdotfun/veriloop`.",
         });
       }
       continue;
@@ -344,15 +356,6 @@ export async function runInstall(options: InstallOptions): Promise<InstallReport
 
     if (target === "cursor") {
       await ensureSkill("cursor", join(baseRoot, ".cursor", "skills", "veriloop", "SKILL.md"));
-      const mcpPath = join(baseRoot, ".cursor", "mcp.json");
-      const mcpStatus = await mergeJsonFile(mcpPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
-      actions.push({
-        target: "cursor",
-        kind: "mcp",
-        path: mcpPath,
-        status: mcpStatus,
-        detail: `Registered veriloop MCP server in ${scope} Cursor mcp.json.`,
-      });
       const hooksPath = join(baseRoot, ".cursor", "hooks.json");
       const hooksStatus = await mergeJsonFile(hooksPath, mergeCursorHooks, dryRun);
       actions.push({
@@ -362,65 +365,84 @@ export async function runInstall(options: InstallOptions): Promise<InstallReport
         status: hooksStatus,
         detail: `Wired Cursor sessionStart / beforeSubmitPrompt / stop hooks (${scope} scope).`,
       });
+      if (withMcp) {
+        const mcpPath = join(baseRoot, ".cursor", "mcp.json");
+        const mcpStatus = await mergeJsonFile(mcpPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
+        actions.push({
+          target: "cursor",
+          kind: "mcp",
+          path: mcpPath,
+          status: mcpStatus,
+          detail: `Registered optional veriloop MCP server in ${scope} Cursor mcp.json.`,
+        });
+      }
       continue;
     }
 
     if (target === "codex") {
       await ensureSkill("codex", join(baseRoot, ".codex", "skills", "veriloop", "SKILL.md"));
-      actions.push({
-        target: "codex",
-        kind: "note",
-        status: "instruction",
-        detail: "Register MCP in Codex CLI: `codex mcp add veriloop -- npx -y veriloop mcp`.",
-      });
+      if (withMcp) {
+        actions.push({
+          target: "codex",
+          kind: "note",
+          status: "instruction",
+          detail: "Optional MCP: `codex mcp add veriloop -- npx -y veriloop mcp`.",
+        });
+      }
       continue;
     }
 
     if (target === "opencode") {
       await ensureSkill("opencode", join(baseRoot, ".agents", "skills", "veriloop", "SKILL.md"));
-      const cfgPath =
-        scope === "project"
-          ? join(repo, "opencode.json")
-          : join(home, ".config", "opencode", "opencode.json");
-      const status = await mergeJsonFile(cfgPath, (cur) => mergeMcpServers(cur, "mcp"), dryRun);
-      actions.push({
-        target: "opencode",
-        kind: "mcp",
-        path: cfgPath,
-        status,
-        detail: `Registered local MCP server in ${scope} opencode.json.`,
-      });
+      if (withMcp) {
+        const cfgPath =
+          scope === "project"
+            ? join(repo, "opencode.json")
+            : join(home, ".config", "opencode", "opencode.json");
+        const status = await mergeJsonFile(cfgPath, (cur) => mergeMcpServers(cur, "mcp"), dryRun);
+        actions.push({
+          target: "opencode",
+          kind: "mcp",
+          path: cfgPath,
+          status,
+          detail: `Registered optional local MCP server in ${scope} opencode.json.`,
+        });
+      }
       continue;
     }
 
     if (target === "gemini") {
       await ensureSkill("gemini", join(baseRoot, ".agents", "skills", "veriloop", "SKILL.md"));
-      const cfgPath = join(baseRoot, ".gemini", "settings.json");
-      const status = await mergeJsonFile(cfgPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
-      actions.push({
-        target: "gemini",
-        kind: "mcp",
-        path: cfgPath,
-        status,
-        detail: `Registered veriloop MCP server in ${scope} Gemini CLI settings.json.`,
-      });
+      if (withMcp) {
+        const cfgPath = join(baseRoot, ".gemini", "settings.json");
+        const status = await mergeJsonFile(cfgPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
+        actions.push({
+          target: "gemini",
+          kind: "mcp",
+          path: cfgPath,
+          status,
+          detail: `Registered optional veriloop MCP server in ${scope} Gemini CLI settings.json.`,
+        });
+      }
       continue;
     }
 
     if (target === "windsurf") {
       await ensureSkill("windsurf", join(baseRoot, ".agents", "skills", "veriloop", "SKILL.md"));
-      const cfgPath =
-        scope === "project"
-          ? join(repo, ".windsurf", "mcp.json")
-          : join(home, ".codeium", "windsurf", "mcp_config.json");
-      const status = await mergeJsonFile(cfgPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
-      actions.push({
-        target: "windsurf",
-        kind: "mcp",
-        path: cfgPath,
-        status,
-        detail: `Registered veriloop MCP server in ${scope} Windsurf MCP config.`,
-      });
+      if (withMcp) {
+        const cfgPath =
+          scope === "project"
+            ? join(repo, ".windsurf", "mcp.json")
+            : join(home, ".codeium", "windsurf", "mcp_config.json");
+        const status = await mergeJsonFile(cfgPath, (cur) => mergeMcpServers(cur, "mcpServers"), dryRun);
+        actions.push({
+          target: "windsurf",
+          kind: "mcp",
+          path: cfgPath,
+          status,
+          detail: `Registered optional veriloop MCP server in ${scope} Windsurf MCP config.`,
+        });
+      }
       continue;
     }
 

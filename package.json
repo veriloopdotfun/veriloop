@@ -1,7 +1,7 @@
 {
   "name": "veriloop",
   "version": "0.2.0",
-  "description": "Universal zero-SaaS verification harness, parallel git worktree fleet runner, MCP server, BYODM skill router, and statistical skill proofs for any coding agent.",
+  "description": "CLI-first verification loops, parallel git worktree fleet runner, native agent hooks, BYODM skill routing, and statistical skill proofs for any coding agent.",
   "license": "MIT",
   "type": "module",
   "homepage": "https://github.com/veriloopdotfun/veriloop",
