@@ -54,6 +54,7 @@ export interface VeriloopMetricsSummary {
   stopGateBlocks: number;
   stopGateCapReached: number;
   loopAgentInvocations: number;
+  escalations: number;
   setupRuns: number;
   avgVerifyDurationMs: number;
   byWorktree: WorktreeMetricRow[];
@@ -121,6 +122,7 @@ export function computeMetrics(
   let stopGateBlocks = 0;
   let stopGateCapReached = 0;
   let loopAgentInvocations = 0;
+  let escalations = 0;
   let setupRuns = 0;
   let verifyDurationTotal = 0;
 
@@ -165,6 +167,11 @@ export function computeMetrics(
 
     if (r.action === "loop") {
       loopAgentInvocations += 1;
+      continue;
+    }
+
+    if (r.action === "escalate") {
+      escalations += 1;
       continue;
     }
 
@@ -238,6 +245,7 @@ export function computeMetrics(
     stopGateBlocks,
     stopGateCapReached,
     loopAgentInvocations,
+    escalations,
     setupRuns,
     avgVerifyDurationMs: verifyRuns > 0 ? Math.round(verifyDurationTotal / verifyRuns) : 0,
     byWorktree: [...worktreeMap.values()].sort((a, b) => b.verifyRuns - a.verifyRuns),
@@ -279,7 +287,7 @@ export function formatMetricsTerminal(summary: VeriloopMetricsSummary): string {
     `  First-pass rate: ${pct(summary.firstPassRate)} (${summary.firstPassPasses}/${summary.firstPassAttempts} commit-tier checks passed on attempt 1)`,
   );
   lines.push(
-    `  Stop-gate catches: ${summary.stopGateBlocks} blocked (cap reached: ${summary.stopGateCapReached}) | Loop agent turns: ${summary.loopAgentInvocations} | Avg verify: ${(summary.avgVerifyDurationMs / 1000).toFixed(2)}s`,
+    `  Stop-gate catches: ${summary.stopGateBlocks} blocked (cap reached: ${summary.stopGateCapReached}) | Loop turns: ${summary.loopAgentInvocations} | Escalations: ${summary.escalations} | Avg verify: ${(summary.avgVerifyDurationMs / 1000).toFixed(2)}s`,
   );
 
   if (summary.trend.length > 0) {
@@ -388,7 +396,7 @@ export function renderMetricsHtmlReport(summary: VeriloopMetricsSummary): string
       (r) => `<tr>
         <td>${escapeHtml(r.timestamp.slice(0, 19).replace("T", " "))}</td>
         <td><code>${escapeHtml(r.action)}</code></td>
-        <td><span class="pill ${r.verdict === "PASS" ? "ok" : r.verdict === "BLOCKED" ? "warn" : "bad"}">${escapeHtml(r.verdict)}</span></td>
+        <td><span class="pill ${r.verdict === "PASS" ? "ok" : r.verdict === "BLOCKED" || r.verdict === "NEEDS_HUMAN_INPUT" ? "warn" : "bad"}">${escapeHtml(r.verdict)}</span></td>
         <td>${escapeHtml(basename(r.worktree || ""))} (${escapeHtml(r.branch)})</td>
         <td>${r.passed}P / ${r.failed}F</td>
         <td>${(r.durationMs / 1000).toFixed(2)}s</td>
@@ -455,7 +463,7 @@ export function renderMetricsHtmlReport(summary: VeriloopMetricsSummary): string
     <div class="kpi">
       <div class="kpi-label">Stop-Gate Catches</div>
       <div class="kpi-val">${summary.stopGateBlocks}</div>
-      <div class="kpi-sub">Cap reached: ${summary.stopGateCapReached} | Loop turns: ${summary.loopAgentInvocations}</div>
+      <div class="kpi-sub">Cap: ${summary.stopGateCapReached} | Loop: ${summary.loopAgentInvocations} | Escalations: ${summary.escalations}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Avg Verify Time</div>

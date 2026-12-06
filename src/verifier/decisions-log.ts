@@ -24,7 +24,7 @@ export interface DecisionLogRow {
   worktree: string;
   branch: string;
   commit: string;
-  action: "verify" | "doctor" | "fleet" | "stop-gate" | "prove" | "setup" | "loop";
+  action: "verify" | "doctor" | "fleet" | "stop-gate" | "prove" | "setup" | "loop" | "escalate" | "visual";
   tier: string;
   verdict: string;
   passed: number;

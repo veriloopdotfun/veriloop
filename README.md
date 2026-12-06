@@ -93,6 +93,8 @@ Every coding agent already has a shell tool and loads `SKILL.md` and `AGENTS.md`
 | **Repo Contract (`AGENTS.md`)** | [`AGENTS.md`](./AGENTS.md) | Dogfooded universal agent rules for this repo (plus `veriloop install --agent agents-md` for target repos) |
 | **Self-Verifier Config** | [`veriloop.json`](./veriloop.json) | Dogfooded `doctor`, `setup`, `checks`, and `stopGate` config for `veriloop` itself |
 | **Core Verifier, Loop & Metrics** | [`src/verifier/`](./src/verifier/) | `schema.ts`, `ports.ts`, `fingerprint.ts`, `runner.ts`, `loop.ts`, `decisions-log.ts`, `metrics.ts` (`metrics` + static HTML `report`), `init.ts` |
+| **Multimodal Visual Verifier** | [`src/verifier/visual.ts`](./src/verifier/visual.ts) | `veriloop visual`: ~150ms TypeSafe Jev multimodal `noul`, `score`, and `box` spatial assertions (`--above`/`--below`/`--left-of`/`--right-of`, `--compare`) |
+| **Polling + Inquiry Supervisor** | [`src/verifier/watch.ts`](./src/verifier/watch.ts) | `veriloop watch`: Orca-inspired polling + Jev/BYODM triage (`wait_in_progress` / `auto_repair` / `ask_human`) + Codex/Claude guided repair + headless `pending-inquiry.json` |
 | **Parallel Worktree Fleet** | [`src/fleet/`](./src/fleet/) | `worktrees.ts` (auto-discovers `git worktree`s) & `runner.ts` (parallel isolated execution) |
 | **Multi-Agent Drivers (BYOA)** | [`src/agents/drivers.ts`](./src/agents/drivers.ts) | Pluggable `claude`, `codex`, `opencode`, `gemini`, `auto`, and custom `--agent-cmd` stdin runners |
 | **Trace Parser & BYOA Extractor** | [`src/skills/trace-parser.ts`](./src/skills/trace-parser.ts), [`trace-analyze.ts`](./src/skills/trace-analyze.ts), [`trace-extract.ts`](./src/skills/trace-extract.ts) | Parses Claude Code / Codex JSONL traces, redacts secrets, flags corrections/missed triggers, and runs BYOA extraction |
@@ -186,7 +188,43 @@ veriloop metrics .
 veriloop report . --out ./.veriloop/report.html
 ```
 
-### 4. Lint Skills & Run Isolated Paired A/B Proofs (`lint`, `prove`)
+### 4. Continuous Polling + Human Inquiry Supervisor (`watch`)
+
+Inspired by Orca's polling-and-inquiry workflow, `veriloop watch` monitors a single repo or an entire multi-worktree fleet, tracks git diff progress across cycles, uses a fast System-1 Decision Model (`jev`, `agent`, `ollama`, or `local`) to triage failures, runs bounded repairs with `--driver codex` (or `claude`), and escalates to a human whenever a worktree stalls or hits an ambiguous product/UX failure:
+
+```bash
+# Interactive fleet watch: poll every 30s, Jev triage, auto-repair mechanical bugs with Codex, ask human on stalls
+veriloop watch /path/to/repo \
+  --fleet \
+  --tier static \
+  --interval 30 \
+  --provider jev \
+  --driver codex \
+  --auto-repair
+
+# Safe headless / CI / orchestrator mode: observe, triage via Jev, write pending-inquiry.json, exit code 2
+veriloop watch /path/to/repo \
+  --fleet \
+  --tier static \
+  --provider jev \
+  --driver codex \
+  --non-interactive
+```
+
+### 5. Fast Multimodal Visual & Spatial Assertions (`visual`)
+
+Verify rendered UI screenshots in one ~150ms round-trip via TypeSafe Jev (`POST https://api.typesafe.ai/v1/systemone`, `TypeSafe-Danger-Zone-Images: true`) using boolean `noul` checks, `score` rubrics, `--compare` baselines, and `box` spatial layout checks (`--above`, `--below`, `--left-of`, `--right-of`):
+
+```bash
+veriloop visual ./screenshots/feed.png \
+  --noul "Is the translate control visible without overlapping the post header?" \
+  --above "the translate button::the post body text" \
+  --score "Visual hierarchy and spacing clarity"
+```
+
+Exit codes: `0` = PASS, `2` = uncertain (`NEEDS_HUMAN_REVIEW`), `1` = clear FAIL.
+
+### 6. Lint Skills & Run Isolated Paired A/B Proofs (`lint`, `prove`)
 
 ```bash
 # Catch >200-char truncated descriptions, missing triggers, and MinHash overlaps

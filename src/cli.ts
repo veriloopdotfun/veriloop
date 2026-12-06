@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Command } from "commander";
 import { parseAgentDriver } from "./agents/drivers.js";
+import { readTypeSafeApiKeyFile } from "./decision/jev.js";
 import type { DecisionProviderKind } from "./decision/types.js";
 import { formatFleetTable, runFleet } from "./fleet/runner.js";
 import {
@@ -41,6 +42,12 @@ import { runDoctor, runVerification } from "./verifier/runner.js";
 import { runBoundedLoop, runSetup } from "./verifier/loop.js";
 import { loadVerifierConfig, type CheckTier } from "./verifier/schema.js";
 import { resolveStateDir } from "./verifier/state.js";
+import {
+  parseSpatialSpec,
+  runVisualCheck,
+  type SpatialAssertionSpec,
+} from "./verifier/visual.js";
+import { runWatch } from "./verifier/watch.js";
 
 const program = new Command();
 
@@ -353,6 +360,211 @@ program
       }
 
       if (report.overallVerdict !== "PASS") process.exitCode = 1;
+    },
+  );
+
+// ---------------------------------------------------------------------------
+// visual (TypeSafe Jev multimodal UI + spatial box assertions)
+program
+  .command("visual <image>")
+  .description(
+    "Fast multimodal UI & spatial (box) assertions on screenshots via TypeSafe Jev (noul, score, above/below/left-of/right-of)",
+  )
+  .option("--compare <baseline>", "Optional baseline screenshot to compare against")
+  .option("--noul <criterion>", "Boolean visual assertion (repeatable)", collectOption, [])
+  .option("--score <rubric>", "0..1 visual quality rubric (repeatable)", collectOption, [])
+  .option("--above <A::B>", "Assert element A is above element B (repeatable)", collectOption, [])
+  .option("--below <A::B>", "Assert element A is below element B (repeatable)", collectOption, [])
+  .option("--left-of <A::B>", "Assert element A is left of element B (repeatable)", collectOption, [])
+  .option("--right-of <A::B>", "Assert element A is right of element B (repeatable)", collectOption, [])
+  .option("--threshold <n>", "Pass threshold for noul/score assertions (0..1)", "0.7")
+  .option("--model <name>", "TypeSafe Jev model name (default jev-latest)")
+  .option("--json", "Output JSON report", false)
+  .action(
+    async (
+      image: string,
+      opts: {
+        compare?: string;
+        noul: string[];
+        score: string[];
+        above: string[];
+        below: string[];
+        leftOf: string[];
+        rightOf: string[];
+        threshold: string;
+        model?: string;
+        json?: boolean;
+      },
+    ) => {
+      const spatialAssertions: SpatialAssertionSpec[] = [
+        ...opts.above.map((s) => parseSpatialSpec("above", s)),
+        ...opts.below.map((s) => parseSpatialSpec("below", s)),
+        ...opts.leftOf.map((s) => parseSpatialSpec("left-of", s)),
+        ...opts.rightOf.map((s) => parseSpatialSpec("right-of", s)),
+      ];
+
+      const report = await runVisualCheck({
+        imagePath: image,
+        baselineImagePath: opts.compare,
+        noulCriteria: opts.noul,
+        scoreRubrics: opts.score,
+        spatialAssertions,
+        threshold: Number(opts.threshold) || 0.7,
+        model: opts.model,
+      });
+
+      if (opts.json) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        const verdict = report.ok
+          ? "PASS"
+          : report.needsHumanReview
+            ? "NEEDS_HUMAN_REVIEW"
+            : "FAIL";
+        console.log(
+          `Visual ${verdict} | model=${report.model} | ${Math.round(report.latencyMs)}ms | ${report.assertions.length} assertion(s)`,
+        );
+        for (const a of report.assertions) {
+          const tag = a.passed ? "PASS" : a.uncertain ? "REVIEW" : "FAIL";
+          console.log(`  [${tag}] (${a.kind}) ${a.prompt} | ${a.detail}`);
+        }
+      }
+
+      if (!report.ok) {
+        process.exitCode = report.needsHumanReview ? 2 : 1;
+      }
+    },
+  );
+
+// ---------------------------------------------------------------------------
+// watch (Orca-inspired polling + inquiry supervisor loop)
+program
+  .command("watch [repo]")
+  .description(
+    "Orca-inspired Polling + Inquiry supervisor: poll repo or git worktree fleet, triage failures via Jev/BYODM, auto-repair with Codex/Claude, or escalate to human",
+  )
+  .option("-c, --config <path>", "Path to veriloop.json or preset")
+  .option("--fleet", "Poll all discovered git worktrees in parallel", false)
+  .option("-p, --paths <paths>", "Comma-separated explicit worktree paths (implies --fleet)")
+  .option("-t, --tier <tier>", "Tier to execute: static | unit | runtime | all", "static")
+  .option("--interval <sec>", "Seconds between polling cycles", "30")
+  .option("--max-cycles <n>", "Max polling cycles (0 = run until all pass or quit)", "5")
+  .option("--stall-cycles <n>", "Unchanged failing cycles before escalating to human", "2")
+  .option("--auto-repair", "Allow automatic agent repair when triage chooses auto_repair", false)
+  .option("--max-repairs <n>", "Max automatic repair attempts per worktree before escalating", "2")
+  .option(
+    "--driver <name>",
+    "Coding agent driver for repair / guided fixes: auto | claude | codex | opencode | gemini | custom",
+    "auto",
+  )
+  .option("--agent-cmd <cmd>", "Custom shell agent command receiving prompt on stdin")
+  .option("--provider <kind>", "System-1 triage provider: jev | local | agent | ollama (auto-uses jev if API key present)")
+  .option("--model <name>", "Decision model name")
+  .option("--concurrency <n>", "Parallel worktree concurrency for --fleet", "3")
+  .option("--check-concurrency <n>", "Parallel check concurrency inside each worktree", "4")
+  .option("--non-interactive", "Never prompt stdin; write pending-inquiry.json and exit 2 on escalation", false)
+  .option("--on-escalate <cmd>", "Shell command receiving inquiry JSON on stdin when escalating")
+  .option("--state-dir <dir>", "External state directory override")
+  .option("--read-only", "Store watch state externally under ~/.veriloop", false)
+  .option("--json", "Output JSON report", false)
+  .action(
+    async (
+      repo: string | undefined,
+      opts: {
+        config?: string;
+        fleet?: boolean;
+        paths?: string;
+        tier: string;
+        interval: string;
+        maxCycles: string;
+        stallCycles: string;
+        autoRepair?: boolean;
+        maxRepairs: string;
+        driver?: string;
+        agentCmd?: string;
+        provider?: string;
+        model?: string;
+        concurrency: string;
+        checkConcurrency: string;
+        nonInteractive?: boolean;
+        onEscalate?: string;
+        stateDir?: string;
+        readOnly?: boolean;
+        json?: boolean;
+      },
+    ) => {
+      const explicitPaths = opts.paths
+        ? opts.paths.split(",").map((s) => s.trim()).filter(Boolean)
+        : undefined;
+      const absRepo = resolve(repo ?? explicitPaths?.[0] ?? process.cwd());
+      const { config, isExternalConfig } = await loadVerifierConfig(absRepo, opts.config);
+      const tier = parseTier(opts.tier);
+      const driver = parseAgentDriver(opts.driver);
+
+      const hasTypeSafeKey = Boolean(
+        process.env.TYPESAFE_API_KEY ||
+          process.env.VERILOOP_JEV_API_KEY ||
+          process.env.JEV_API_KEY ||
+          readTypeSafeApiKeyFile(),
+      );
+      const resolvedProvider = (opts.provider ??
+        process.env.VERILOOP_DECISION_PROVIDER ??
+        (hasTypeSafeKey ? "jev" : "local")) as DecisionProviderKind;
+
+      const result = await runWatch({
+        repoPath: absRepo,
+        config,
+        isExternalConfig,
+        readOnlyRepo: opts.readOnly,
+        stateDir: opts.stateDir,
+        fleet: Boolean(opts.fleet || explicitPaths),
+        paths: explicitPaths,
+        tier,
+        intervalSec: Number(opts.interval) >= 0 ? Number(opts.interval) : 30,
+        maxCycles: Number(opts.maxCycles) >= 0 ? Number(opts.maxCycles) : 5,
+        stallCycles: Number(opts.stallCycles) || 2,
+        autoRepair: opts.autoRepair,
+        maxRepairs: Number(opts.maxRepairs) >= 0 ? Number(opts.maxRepairs) : 2,
+        driver,
+        agentCmd: opts.agentCmd,
+        providerConfig: {
+          provider: resolvedProvider,
+          driver,
+          agentCmd: opts.agentCmd,
+          model: opts.model,
+          fallbackToLocal: true,
+        },
+        nonInteractive: opts.nonInteractive,
+        onEscalateCmd: opts.onEscalate,
+        concurrency: Number(opts.concurrency) || 3,
+        checkConcurrency: Number(opts.checkConcurrency) || 4,
+      });
+
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(
+          `Watch ${config.name} | status=${result.status} | cycles=${result.cycles.length} | inquiries=${result.inquiries.length} | ${(result.durationMs / 1000).toFixed(2)}s`,
+        );
+        for (const c of result.cycles) {
+          console.log(
+            `  cycle ${c.cycle}: ${c.passedWorktrees} pass / ${c.failedWorktrees} fail / ${c.blockedWorktrees} blocked | repairs=${c.repairsTriggered} | inquiries=${c.inquiriesRaised}`,
+          );
+        }
+        for (const inq of result.inquiries) {
+          console.log(
+            `  [INQUIRY] ${inq.worktree} (${inq.branch}) | triage=${inq.triageProvider}(${Math.round(inq.triageConfidence * 100)}%) | ${inq.triageReason}`,
+          );
+          console.log(`    Detail:   ${inq.failingSummary.slice(0, 200)}`);
+          console.log(`    Question: ${inq.question}`);
+        }
+        if (result.pendingInquiryPath) {
+          console.log(`  Pending inquiry: ${result.pendingInquiryPath}`);
+        }
+      }
+
+      if (result.status === "NEEDS_HUMAN_INPUT") process.exitCode = 2;
+      else if (result.status === "MAX_CYCLES_REACHED") process.exitCode = 1;
     },
   );
 
@@ -969,6 +1181,10 @@ program
       }
     },
   );
+
+function collectOption(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
 
 function parseTier(raw: string): CheckTier | "all" {
   if (raw === "static" || raw === "unit" || raw === "runtime" || raw === "all") return raw;

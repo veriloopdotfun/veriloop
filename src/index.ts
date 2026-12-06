@@ -9,6 +9,8 @@ export * from "./verifier/metrics.js";
 export * from "./verifier/runner.js";
 export * from "./verifier/loop.js";
 export * from "./verifier/init.js";
+export * from "./verifier/visual.js";
+export * from "./verifier/watch.js";
 export * from "./fleet/worktrees.js";
 export * from "./fleet/runner.js";
 export * from "./hooks/common.js";
