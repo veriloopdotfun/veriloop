@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 export type InstallAgentTarget =
   | "all"
   | "agents"
+  | "agents-md"
   | "claude"
   | "cursor"
   | "codex"
@@ -26,6 +27,7 @@ export type InstallAgentTarget =
 export const INSTALL_AGENT_TARGETS: readonly InstallAgentTarget[] = [
   "all",
   "agents",
+  "agents-md",
   "claude",
   "cursor",
   "codex",
@@ -48,7 +50,7 @@ export interface InstallOptions {
 
 export interface InstallAction {
   target: string;
-  kind: "skill" | "mcp" | "hooks" | "git-hook" | "note";
+  kind: "skill" | "agents-md" | "mcp" | "hooks" | "git-hook" | "note";
   path?: string;
   status: "written" | "unchanged" | "planned" | "instruction";
   detail: string;
@@ -220,6 +222,46 @@ function mergeCursorHooks(current: Record<string, unknown>): Record<string, unkn
     version: typeof current.version === "number" ? current.version : 1,
     ...current,
     hooks: existingHooks,
+  };
+}
+
+const AGENTS_MD_START = "<!-- veriloop:start -->";
+const AGENTS_MD_END = "<!-- veriloop:end -->";
+const AGENTS_MD_BLOCK = `${AGENTS_MD_START}
+## Verification Contract (veriloop)
+
+Never declare a coding task done from intuition or a typecheck alone:
+1. Run \`veriloop doctor\` (or \`veriloop setup\` in a fresh worktree if dependencies are missing).
+2. Run \`veriloop verify --tier static\` (or \`--tier all\`) before finishing edits to record a passing diff receipt (\`.veriloop/last-receipt.json\`) and \`decisions.tsv\` row.
+3. For parallel worktrees, run \`veriloop fleet --repo . --concurrency 3\` on isolated ports.
+4. Promote recurring mistakes into deterministic checks inside \`veriloop.json\` instead of adding prose rules.
+${AGENTS_MD_END}`;
+
+async function installAgentsMdBlock(
+  repoPath: string,
+  dryRun: boolean,
+): Promise<InstallAction> {
+  const agentsMdPath = join(resolve(repoPath), "AGENTS.md");
+  let nextContent: string;
+  if (existsSync(agentsMdPath)) {
+    const existing = await readFile(agentsMdPath, "utf8");
+    const blockRe = new RegExp(`${AGENTS_MD_START}[\\s\\S]*?${AGENTS_MD_END}`, "m");
+    if (blockRe.test(existing)) {
+      nextContent = existing.replace(blockRe, AGENTS_MD_BLOCK);
+    } else {
+      nextContent = `${existing.trimEnd()}\n\n${AGENTS_MD_BLOCK}\n`;
+    }
+  } else {
+    nextContent = `# AGENTS.md\n\n${AGENTS_MD_BLOCK}\n`;
+  }
+
+  const status = await writeTextIfChanged(agentsMdPath, nextContent, dryRun);
+  return {
+    target: "agents-md",
+    kind: "agents-md",
+    path: agentsMdPath,
+    status,
+    detail: "Upserted veriloop verification contract block in AGENTS.md.",
   };
 }
 
@@ -443,6 +485,11 @@ export async function runInstall(options: InstallOptions): Promise<InstallReport
           detail: `Registered optional veriloop MCP server in ${scope} Windsurf MCP config.`,
         });
       }
+      continue;
+    }
+
+    if (target === "agents-md") {
+      actions.push(await installAgentsMdBlock(repo, dryRun));
       continue;
     }
 

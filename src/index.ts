@@ -26,3 +26,4 @@ export * from "./skills/headless-claude.js";
 export * from "./skills/proof-runner.js";
 export * from "./skills/trace-parser.js";
 export * from "./skills/trace-analyze.js";
+export * from "./skills/trace-extract.js";

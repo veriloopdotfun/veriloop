@@ -1,0 +1,58 @@
+{
+  "version": "1",
+  "name": "veriloop",
+  "surface": "cli",
+  "portBase": 4700,
+  "portSpan": 500,
+  "doctor": [
+    {
+      "id": "node-modules",
+      "name": "Dependencies installed",
+      "exists": "node_modules",
+      "fixHint": "Run `npm ci` (or `npm install`)."
+    }
+  ],
+  "setup": [
+    {
+      "id": "install-deps",
+      "name": "Install dependencies",
+      "command": "npm ci",
+      "timeoutMs": 120000
+    }
+  ],
+  "checks": [
+    {
+      "id": "typecheck",
+      "name": "TypeScript typecheck",
+      "tier": "static",
+      "command": "npm run typecheck",
+      "timeoutMs": 60000,
+      "parallel": true,
+      "required": true
+    },
+    {
+      "id": "build",
+      "name": "Bundle CLI and library",
+      "tier": "static",
+      "command": "npm run build",
+      "timeoutMs": 60000,
+      "parallel": false,
+      "required": true
+    },
+    {
+      "id": "test",
+      "name": "Vitest unit and integration suite",
+      "tier": "unit",
+      "command": "npm test",
+      "timeoutMs": 120000,
+      "parallel": false,
+      "required": true
+    }
+  ],
+  "cleanup": [],
+  "stopGate": {
+    "enabled": true,
+    "tiers": ["static", "unit"],
+    "maxBlocks": 3
+  }
+}

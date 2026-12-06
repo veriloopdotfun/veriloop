@@ -27,6 +27,7 @@ import { loadSkillDirectory, runPairedProof } from "./skills/proof-runner.js";
 import type { ProofTask } from "./skills/proof-types.js";
 import { buildSbcExtractionPrompt } from "./skills/sbc.js";
 import { analyzeTraces, parseTracePath } from "./skills/trace-analyze.js";
+import { buildTraceExtractionPrompt, extractFromTracesWithAgent } from "./skills/trace-extract.js";
 import type { LocalRuntime } from "./skills/trace-parser.js";
 import { readDecisionRows } from "./verifier/decisions-log.js";
 import { scaffoldVerifier } from "./verifier/init.js";
@@ -730,14 +731,19 @@ program
 // trace
 program
   .command("trace <path>")
-  .description("Parse Claude Code / Codex JSONL traces and detect missed triggers & repeated corrections")
+  .description("Parse Claude Code / Codex JSONL traces, detect missed triggers & corrections, and optionally extract checks via BYOA (--extract)")
   .option("--runtime <rt>", "Parser runtime: auto | claude-code | codex", "auto")
   .option("--skills-dir <dirs>", "Comma-separated skill dirs to test for missed triggers")
-  .option("--no-user-dirs", "Skip ~/.claude/skills and ~/.agents/skills")
+  .option("--no-user-dirs", "Skip global skill directories")
   .option("--provider <kind>", "Decision provider: local | ollama | jev")
   .option("--model <name>", "Decision model name")
   .option("--threshold <n>", "Missed-trigger confidence threshold", "0.55")
   .option("--limit <n>", "Max JSONL files when scanning a directory", "20")
+  .option("--extract", "Bring Your Own Agent (claude/codex/opencode/gemini/custom) to synthesize veriloop.json checks, SKILL.md updates, and AGENTS.md rules", false)
+  .option("--extract-prompt-only", "Print the compact BYOA extraction prompt without invoking an agent", false)
+  .option("--driver <name>", "BYOA driver for --extract: auto | claude | codex | opencode | gemini | custom", "auto")
+  .option("--agent-cmd <cmd>", "Custom shell agent command for --extract (receives prompt on stdin)")
+  .option("--extract-out <file>", "Write the BYOA Markdown extraction report to a file")
   .option("--json", "Output JSON report", false)
   .action(
     async (
@@ -750,6 +756,11 @@ program
         model?: string;
         threshold: string;
         limit: string;
+        extract?: boolean;
+        extractPromptOnly?: boolean;
+        driver?: string;
+        agentCmd?: string;
+        extractOut?: string;
         json?: boolean;
       },
     ) => {
@@ -777,8 +788,36 @@ program
         },
       });
 
+      if (opts.extractPromptOnly) {
+        console.log(buildTraceExtractionPrompt(report));
+        return;
+      }
+
+      let extraction:
+        | { ok: boolean; driver: string; markdown: string; stderr: string; durationMs: number }
+        | undefined;
+
+      if (opts.extract) {
+        const res = await extractFromTracesWithAgent(report, {
+          driver: parseAgentDriver(opts.driver),
+          agentCmd: opts.agentCmd,
+          cwd: process.cwd(),
+        });
+        extraction = {
+          ok: res.ok,
+          driver: res.driver,
+          markdown: res.markdown,
+          stderr: res.stderr,
+          durationMs: res.durationMs,
+        };
+        if (opts.extractOut && res.markdown) {
+          await writeFile(resolve(opts.extractOut), res.markdown, "utf8");
+        }
+        if (!res.ok) process.exitCode = 1;
+      }
+
       if (opts.json) {
-        console.log(JSON.stringify(report, null, 2));
+        console.log(JSON.stringify(extraction ? { ...report, extraction } : report, null, 2));
       } else {
         console.log(
           `Analyzed ${report.sessionsAnalyzed} trace(s) via ${report.provider} | spans=${report.totalSpans} (errors=${report.errorSpans})`,
@@ -801,6 +840,20 @@ program
           console.log("Trust Pyramid Recommendations:");
           for (const tip of report.trustPyramidSuggestions) {
             console.log(`  - ${tip}`);
+          }
+        }
+        if (extraction) {
+          console.log("");
+          console.log(
+            `=== BYOA Extraction (${extraction.driver}, ${(extraction.durationMs / 1000).toFixed(1)}s, ${extraction.ok ? "OK" : "ERROR"}) ===`,
+          );
+          if (extraction.ok) {
+            console.log(extraction.markdown);
+            if (opts.extractOut) {
+              console.log(`\nSaved extraction report to ${resolve(opts.extractOut)}`);
+            }
+          } else {
+            console.error(extraction.stderr || "Agent extraction failed");
           }
         }
       }

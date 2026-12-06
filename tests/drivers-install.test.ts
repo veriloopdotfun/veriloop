@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseAgentDriver, resolveAgentDriver, runAgentPrompt } from "../src/agents/drivers.js";
 import { runInstall } from "../src/install/installer.js";
+import { buildTraceExtractionPrompt, extractFromTracesWithAgent } from "../src/skills/trace-extract.js";
+import type { TraceAnalysisReport } from "../src/skills/trace-analyze.js";
 
 const tempDirs: string[] = [];
 
@@ -176,5 +178,63 @@ describe("Multi-agent drivers and universal installer", () => {
     );
     expect(genericPass.status).toBe(0);
     expect(JSON.parse(genericPass.stdout).ok).toBe(true);
+  });
+
+  it("installs AGENTS.md verification block idempotently and runs BYOA trace extraction", async () => {
+    const repo = await makeTempDir("veriloop-agents-md-");
+    await writeFile(join(repo, "AGENTS.md"), "# Team Rules\n\nKeep PRs small.\n", "utf8");
+
+    const first = await runInstall({ agent: "agents-md", repoPath: repo });
+    expect(first.actions[0]?.status).toBe("written");
+    const content = await readFile(join(repo, "AGENTS.md"), "utf8");
+    expect(content).toContain("Keep PRs small.");
+    expect(content).toContain("<!-- veriloop:start -->");
+    expect(content).toContain("veriloop verify");
+
+    const second = await runInstall({ agent: "agents-md", repoPath: repo });
+    expect(second.actions[0]?.status).toBe("unchanged");
+
+    const mockReport: TraceAnalysisReport = {
+      provider: "local",
+      sessionsAnalyzed: 2,
+      totalSpans: 14,
+      errorSpans: 3,
+      skillsUsedCounts: { "verify-web": 1 },
+      missedTriggers: [
+        {
+          traceId: "t1",
+          sourceFile: "session-1.jsonl",
+          turnIndex: 0,
+          promptPreview: "fix hardcoded hex color in Button.tsx",
+          suggestedSkill: "design-tokens",
+          confidence: 0.82,
+          provider: "local",
+        },
+      ],
+      corrections: [
+        {
+          traceId: "t1",
+          sourceFile: "session-1.jsonl",
+          turnIndex: 2,
+          textPreview: "No, do not hardcode hex colors, always run pnpm check:ui first",
+          confidence: 0.9,
+        },
+      ],
+      trustPyramidSuggestions: [],
+      traces: [],
+    };
+
+    const prompt = buildTraceExtractionPrompt(mockReport);
+    expect(prompt).toContain("Corrections-as-Code");
+    expect(prompt).toContain("do not hardcode hex colors");
+    expect(prompt).toContain("design-tokens");
+
+    const res = await extractFromTracesWithAgent(mockReport, {
+      driver: "custom",
+      agentCmd: "cat",
+    });
+    expect(res.ok).toBe(true);
+    expect(res.driver).toBe("custom");
+    expect(res.markdown).toContain("do not hardcode hex colors");
   });
 });
