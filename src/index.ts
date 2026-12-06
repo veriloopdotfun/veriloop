@@ -5,6 +5,7 @@ export * from "./verifier/ports.js";
 export * from "./verifier/fingerprint.js";
 export * from "./verifier/state.js";
 export * from "./verifier/decisions-log.js";
+export * from "./verifier/metrics.js";
 export * from "./verifier/runner.js";
 export * from "./verifier/loop.js";
 export * from "./verifier/init.js";

@@ -92,12 +92,12 @@ Every coding agent already has a shell tool and loads `SKILL.md` and `AGENTS.md`
 | **Universal Skill (`SKILL.md`)** | [`skills/veriloop/SKILL.md`](./skills/veriloop/SKILL.md) | Agent Skills standard workflow installed across `.agents/`, `.claude/`, `.cursor/`, `.codex/` |
 | **Repo Contract (`AGENTS.md`)** | [`AGENTS.md`](./AGENTS.md) | Dogfooded universal agent rules for this repo (plus `veriloop install --agent agents-md` for target repos) |
 | **Self-Verifier Config** | [`veriloop.json`](./veriloop.json) | Dogfooded `doctor`, `setup`, `checks`, and `stopGate` config for `veriloop` itself |
-| **Core Verifier & Bounded Loop** | [`src/verifier/`](./src/verifier/) | `schema.ts`, `ports.ts`, `fingerprint.ts`, `runner.ts`, `loop.ts`, `decisions-log.ts`, `init.ts` |
+| **Core Verifier, Loop & Metrics** | [`src/verifier/`](./src/verifier/) | `schema.ts`, `ports.ts`, `fingerprint.ts`, `runner.ts`, `loop.ts`, `decisions-log.ts`, `metrics.ts` (`metrics` + static HTML `report`), `init.ts` |
 | **Parallel Worktree Fleet** | [`src/fleet/`](./src/fleet/) | `worktrees.ts` (auto-discovers `git worktree`s) & `runner.ts` (parallel isolated execution) |
 | **Multi-Agent Drivers (BYOA)** | [`src/agents/drivers.ts`](./src/agents/drivers.ts) | Pluggable `claude`, `codex`, `opencode`, `gemini`, `auto`, and custom `--agent-cmd` stdin runners |
 | **Trace Parser & BYOA Extractor** | [`src/skills/trace-parser.ts`](./src/skills/trace-parser.ts), [`trace-analyze.ts`](./src/skills/trace-analyze.ts), [`trace-extract.ts`](./src/skills/trace-extract.ts) | Parses Claude Code / Codex JSONL traces, redacts secrets, flags corrections/missed triggers, and runs BYOA extraction |
 | **Skill Linter & Paired A/B Proof** | [`src/skills/lint.ts`](./src/skills/lint.ts), [`minhash.ts`](./src/skills/minhash.ts), [`sbc.ts`](./src/skills/sbc.ts), [`proof-runner.ts`](./src/skills/proof-runner.ts), [`proof-verdict.ts`](./src/skills/proof-verdict.ts) | Catches >200-char descriptions, MinHash trigger overlaps, EARS SBC extraction, and statistical A/B proofs |
-| **BYODM Decision Layer** | [`src/decision/`](./src/decision/) | Offline zero-key `local` BM25 + `ollama` + `jev` / OpenRouter (`choice` / `noul` / `score`) |
+| **BYODM Decision Layer** | [`src/decision/`](./src/decision/) | Offline zero-key `local` BM25 + `agent` (BYOA CLI decision model) + `ollama` + `jev` / OpenRouter (`choice` / `noul` / `score`) |
 | **Lifecycle Hooks & Plugins** | [`src/hooks/`](./src/hooks/), [`.claude-plugin/`](./.claude-plugin/), [`hooks/hooks.json`](./hooks/hooks.json), [`.cursor-plugin/`](./.cursor-plugin/), [`.cursor/hooks.json`](./.cursor/hooks.json) | `session-start`, quiet `prompt-route`, and bounded `stop-gate` (`--format claude\|cursor\|generic`) |
 | **Cross-Agent Installer** | [`src/install/installer.ts`](./src/install/installer.ts) | `veriloop install` for `all`, `agents-md`, `claude`, `cursor`, `codex`, `opencode`, `gemini`, `windsurf`, `antigravity`, `git` |
 | **Optional MCP Server** | [`src/mcp/server.ts`](./src/mcp/server.ts) | Zero-dep JSON-RPC 2.0 stdio server (`veriloop mcp`, opt-in via `--with-mcp`) |
@@ -180,8 +180,10 @@ veriloop loop . \
   --task "Fix failing unit tests" \
   --tier unit
 
-# Inspect the audit trail
+# Inspect the audit trail, terminal metrics, or generate a zero-server HTML report
 veriloop decisions .
+veriloop metrics .
+veriloop report . --out ./.veriloop/report.html
 ```
 
 ### 4. Lint Skills & Run Isolated Paired A/B Proofs (`lint`, `prove`)
@@ -202,8 +204,12 @@ veriloop prove ~/.agents/skills/my-skill --tasks ./proofs.json --driver claude -
 `veriloop` defaults to zero-config offline `local` BM25 (<1 ms, no API keys) and upgrades via one env var:
 
 ```bash
-# Default: offline local BM25
+# Default: offline local BM25 (<1 ms, zero keys)
 export VERILOOP_DECISION_PROVIDER=local
+
+# Bring Your Own Agent CLI as a real semantic Decision Model (zero extra keys or Ollama!)
+export VERILOOP_DECISION_PROVIDER=agent
+export VERILOOP_DECISION_DRIVER=codex   # or claude | opencode | gemini | auto
 
 # Local small model via Ollama
 export VERILOOP_DECISION_PROVIDER=ollama

@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { Command } from "commander";
 import { parseAgentDriver } from "./agents/drivers.js";
 import type { DecisionProviderKind } from "./decision/types.js";
@@ -31,6 +31,11 @@ import { buildTraceExtractionPrompt, extractFromTracesWithAgent } from "./skills
 import type { LocalRuntime } from "./skills/trace-parser.js";
 import { readDecisionRows } from "./verifier/decisions-log.js";
 import { scaffoldVerifier } from "./verifier/init.js";
+import {
+  formatMetricsTerminal,
+  loadVeriloopMetrics,
+  renderMetricsHtmlReport,
+} from "./verifier/metrics.js";
 import { buildIsolatedEnv } from "./verifier/ports.js";
 import { runDoctor, runVerification } from "./verifier/runner.js";
 import { runBoundedLoop, runSetup } from "./verifier/loop.js";
@@ -471,7 +476,8 @@ hookCmd
   .option("--skills-dir <dirs>", "Extra comma-separated skill directories")
   .option("--no-user-dirs", "Skip user global skill directories")
   .option("--threshold <n>", "Minimum confidence threshold (0..1)", "0.55")
-  .option("--provider <kind>", "Decision provider: local | ollama | jev")
+  .option("--provider <kind>", "Decision provider: local | agent | ollama | jev")
+  .option("--driver <name>", "Agent driver when --provider agent (auto | claude | codex | opencode | gemini | custom)")
   .option("--model <name>", "Decision model name")
   .option("--format <fmt>", "Output format: claude | cursor | generic", "claude")
   .action(
@@ -482,6 +488,7 @@ hookCmd
       userDirs?: boolean;
       threshold: string;
       provider?: string;
+      driver?: string;
       model?: string;
       format?: string;
     }) => {
@@ -501,6 +508,7 @@ hookCmd
         threshold: Number(opts.threshold) || 0.55,
         providerConfig: {
           provider: opts.provider as DecisionProviderKind | undefined,
+          driver: opts.driver ? parseAgentDriver(opts.driver) : undefined,
           model: opts.model,
           fallbackToLocal: true,
         },
@@ -735,13 +743,14 @@ program
   .option("--runtime <rt>", "Parser runtime: auto | claude-code | codex", "auto")
   .option("--skills-dir <dirs>", "Comma-separated skill dirs to test for missed triggers")
   .option("--no-user-dirs", "Skip global skill directories")
-  .option("--provider <kind>", "Decision provider: local | ollama | jev")
+  .option("--provider <kind>", "Decision provider: local | agent | ollama | jev")
   .option("--model <name>", "Decision model name")
   .option("--threshold <n>", "Missed-trigger confidence threshold", "0.55")
   .option("--limit <n>", "Max JSONL files when scanning a directory", "20")
   .option("--extract", "Bring Your Own Agent (claude/codex/opencode/gemini/custom) to synthesize veriloop.json checks, SKILL.md updates, and AGENTS.md rules", false)
+  .option("--filtered-only", "For --extract, send only heuristic-filtered excerpts instead of all cleaned human turns", false)
   .option("--extract-prompt-only", "Print the compact BYOA extraction prompt without invoking an agent", false)
-  .option("--driver <name>", "BYOA driver for --extract: auto | claude | codex | opencode | gemini | custom", "auto")
+  .option("--driver <name>", "BYOA driver for --extract or --provider agent: auto | claude | codex | opencode | gemini | custom", "auto")
   .option("--agent-cmd <cmd>", "Custom shell agent command for --extract (receives prompt on stdin)")
   .option("--extract-out <file>", "Write the BYOA Markdown extraction report to a file")
   .option("--json", "Output JSON report", false)
@@ -757,6 +766,7 @@ program
         threshold: string;
         limit: string;
         extract?: boolean;
+        filteredOnly?: boolean;
         extractPromptOnly?: boolean;
         driver?: string;
         agentCmd?: string;
@@ -783,13 +793,15 @@ program
         triggerThreshold: Number(opts.threshold) || 0.55,
         providerConfig: {
           provider: opts.provider as DecisionProviderKind | undefined,
+          driver: opts.driver ? parseAgentDriver(opts.driver) : undefined,
+          agentCmd: opts.agentCmd,
           model: opts.model,
           fallbackToLocal: true,
         },
       });
 
       if (opts.extractPromptOnly) {
-        console.log(buildTraceExtractionPrompt(report));
+        console.log(buildTraceExtractionPrompt(report, { allUserTurns: !opts.filteredOnly }));
         return;
       }
 
@@ -801,6 +813,7 @@ program
         const res = await extractFromTracesWithAgent(report, {
           driver: parseAgentDriver(opts.driver),
           agentCmd: opts.agentCmd,
+          allUserTurns: !opts.filteredOnly,
         });
         extraction = {
           ok: res.ok,
@@ -856,6 +869,68 @@ program
           }
         }
       }
+    },
+  );
+
+// ---------------------------------------------------------------------------
+// metrics
+program
+  .command("metrics [repo]")
+  .description("Print pass-rate trends, first-pass rate, stop-gate catches, and top failures from decisions.tsv")
+  .option("--file <path>", "Explicit path to decisions.tsv")
+  .option("--state-dir <dir>", "State directory override")
+  .option("--all", "Aggregate across all ~/.veriloop/workspaces and fleets", false)
+  .option("--json", "Output JSON summary", false)
+  .action(
+    async (
+      repo: string | undefined,
+      opts: { file?: string; stateDir?: string; all?: boolean; json?: boolean },
+    ) => {
+      const summary = await loadVeriloopMetrics({
+        repoPath: repo,
+        filePath: opts.file,
+        stateDir: opts.stateDir,
+        allWorkspaces: opts.all,
+      });
+      if (opts.json) {
+        console.log(JSON.stringify(summary, null, 2));
+        return;
+      }
+      console.log(formatMetricsTerminal(summary));
+    },
+  );
+
+// ---------------------------------------------------------------------------
+// report
+program
+  .command("report [repo]")
+  .description("Generate a zero-server self-contained HTML metrics report from decisions.tsv")
+  .option("--file <path>", "Explicit path to decisions.tsv")
+  .option("--state-dir <dir>", "State directory override")
+  .option("--all", "Aggregate across all ~/.veriloop/workspaces and fleets", false)
+  .option("-o, --out <file>", "Output HTML path (defaults to stateDir/report.html)")
+  .action(
+    async (
+      repo: string | undefined,
+      opts: { file?: string; stateDir?: string; all?: boolean; out?: string },
+    ) => {
+      const absRepo = resolve(repo ?? process.cwd());
+      const summary = await loadVeriloopMetrics({
+        repoPath: repo,
+        filePath: opts.file,
+        stateDir: opts.stateDir,
+        allWorkspaces: opts.all,
+      });
+      const outPath = opts.out
+        ? resolve(opts.out)
+        : join(resolveStateDir(absRepo, { stateDir: opts.stateDir, readOnlyRepo: opts.all }), "report.html");
+      const html = renderMetricsHtmlReport(summary);
+      await mkdir(dirname(outPath), { recursive: true });
+      await writeFile(outPath, html, "utf8");
+      console.log(`Generated veriloop HTML report: ${outPath}`);
+      console.log(
+        `  Verify runs: ${summary.verifyRuns} | First-pass: ${(summary.firstPassRate * 100).toFixed(1)}% | Overall: ${(summary.overallPassRate * 100).toFixed(1)}% | Stop-gate catches: ${summary.stopGateBlocks}`,
+      );
     },
   );
 

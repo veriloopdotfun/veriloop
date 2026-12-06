@@ -7,7 +7,9 @@
  * - score:  continuous [0, 1] score against a rubric
  */
 
-export type DecisionProviderKind = "local" | "ollama" | "jev";
+import type { AgentDriverName } from "../agents/drivers.js";
+
+export type DecisionProviderKind = "local" | "agent" | "ollama" | "jev";
 
 export interface ChoiceOption {
   id: string;
@@ -66,6 +68,10 @@ export interface DecisionProvider {
 
 export interface DecisionProviderConfig {
   provider?: DecisionProviderKind;
+  /** Agent CLI driver when provider="agent" (`auto | claude | codex | opencode | gemini | custom`) */
+  driver?: AgentDriverName;
+  /** Custom shell command receiving prompt on stdin when provider="agent" and driver="custom" */
+  agentCmd?: string;
   model?: string;
   baseUrl?: string;
   apiKey?: string;
