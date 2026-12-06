@@ -85,8 +85,9 @@ export async function discoverDecisionFiles(options: {
         if (existsSync(tsv)) found.add(tsv);
       }
     }
-    const fleetRoot = join(homedir(), ".veriloop", "fleets");
-    if (existsSync(fleetRoot)) {
+    for (const dirName of ["fleet", "fleets"]) {
+      const fleetRoot = join(homedir(), ".veriloop", dirName);
+      if (!existsSync(fleetRoot)) continue;
       const entries = await readdir(fleetRoot, { withFileTypes: true });
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
