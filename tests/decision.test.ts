@@ -118,14 +118,41 @@ describe("DecisionProvider (BYODM)", () => {
     expect(fbRes.reason).toContain("fallback");
   });
 
-  it("jev provider supports native Jev API and OpenRouter chat JSON", async () => {
+  it("jev provider supports native TypeSafe /v1/systemone API and OpenRouter chat JSON", async () => {
     const nativeJev = new JevDecisionProvider({
-      baseUrl: "http://127.0.0.1:8787",
+      baseUrl: "https://api.typesafe.ai",
       apiKey: "test-key",
-      fetchFn: async (input) => {
-        expect(String(input)).toBe("http://127.0.0.1:8787/v1/noul");
+      fetchFn: async (input, init) => {
+        expect(String(input)).toBe("https://api.typesafe.ai/v1/systemone");
+        const body = JSON.parse(String(init?.body)) as {
+          questions: Record<string, { type: string }>;
+        };
+        if (body.questions.noul) {
+          return new Response(
+            JSON.stringify({
+              model: "jev-1.14.0",
+              answers: { noul: { type: "noul", noul: 0.88 } },
+            }),
+            { status: 200 },
+          );
+        }
         return new Response(
-          JSON.stringify({ decision: true, confidence: 0.88, reason: "calibrated yes" }),
+          JSON.stringify({
+            model: "jev-1.14.0",
+            answers: {
+              choice: {
+                type: "choice",
+                choice: "fix-layout-shift",
+                confidence: 0.94,
+                probabilities: {
+                  "fix-layout-shift": 0.94,
+                  animate: 0.03,
+                  "orca-linear": 0.01,
+                  __none__: 0.02,
+                },
+              },
+            },
+          }),
           { status: 200 },
         );
       },
@@ -133,8 +160,16 @@ describe("DecisionProvider (BYODM)", () => {
     const noulRes = await nativeJev.noul("Don't do that again", "Is this a correction?");
     expect(noulRes.decision).toBe(true);
     expect(noulRes.confidence).toBe(0.88);
+    expect(noulRes.provider).toBe("jev:jev-1.14.0");
+
+    const choiceRes = await nativeJev.choice("buttons jump on page load", SAMPLE_SKILLS, {
+      threshold: 0.6,
+    });
+    expect(choiceRes.chosenId).toBe("fix-layout-shift");
+    expect(choiceRes.confidence).toBe(0.94);
 
     const openRouterJev = new JevDecisionProvider({
+      baseUrl: "https://openrouter.ai/api/v1/chat/completions",
       apiKey: "or-key",
       fetchFn: async () =>
         new Response(

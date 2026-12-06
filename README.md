@@ -216,11 +216,12 @@ export VERILOOP_DECISION_PROVIDER=ollama
 export VERILOOP_OLLAMA_URL=http://127.0.0.1:11434
 export VERILOOP_OLLAMA_MODEL=qwen2.5:1.5b
 
-# TypeSafe Jev or OpenRouter calibrated System-1 decision API
+# TypeSafe Jev calibrated System-1 API (auto-reads ~/.config/typesafe/api_key or TYPESAFE_API_KEY)
 export VERILOOP_DECISION_PROVIDER=jev
-export VERILOOP_JEV_URL=https://api.typesafe.ai
-export VERILOOP_JEV_API_KEY=...
-# Or via OpenRouter:
+# Optional overrides:
+# export TYPESAFE_API_KEY=...
+# export VERILOOP_JEV_MODEL=jev-latest
+# Or OpenRouter chat JSON fallback:
 # export OPENROUTER_API_KEY=sk-or-v1-...
 # export VERILOOP_DECISION_MODEL=google/gemini-2.5-flash-lite
 ```
